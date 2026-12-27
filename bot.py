@@ -1,6 +1,7 @@
 import os
 import io
 import aiohttp
+from aiohttp import web
 import discord
 from discord import app_commands
 from PIL import Image, ImageDraw, ImageFont
@@ -13,6 +14,22 @@ if not DISCORD_TOKEN:
     raise ValueError("Error: DISCORD_TOKEN environment variable me set nahi hai!")
 
 
+async def handle_health(request):
+    return web.Response(text="FF Info Bot is running!")
+
+
+async def start_web_server():
+    """Render Web Service ke port check ko pass karne ke liye dummy server."""
+    app = web.Application()
+    app.router.add_get("/", handle_health)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    port = int(os.getenv("PORT", 10000))
+    site = web.TCPSite(runner, "0.0.0.0", port)
+    await site.start()
+    print(f"Web server port {port} par start ho gaya hai.")
+
+
 class FFBot(discord.Client):
     def __init__(self):
         intents = discord.Intents.default()
@@ -20,6 +37,8 @@ class FFBot(discord.Client):
         self.tree = app_commands.CommandTree(self)
 
     async def setup_hook(self):
+        # Render port binding ke liye web server start karein
+        await start_web_server()
         # Slash commands ko Discord ke saath sync karein
         await self.tree.sync()
 
@@ -111,7 +130,6 @@ async def ff_info(interaction: discord.Interaction, region: str, uid: str):
         await interaction.response.send_message("UID sirf numbers me honi chahiye.", ephemeral=True)
         return
 
-    # Discord ko bata dein ki image generate hone me thoda time lagega
     await interaction.response.defer()
 
     api_url = f"{API_BASE_URL}/"
@@ -125,11 +143,9 @@ async def ff_info(interaction: discord.Interaction, region: str, uid: str):
                     return
                 data = await resp.json()
 
-        # Info card image generate karein
         card_buffer = create_info_card(data, uid, region)
         file = discord.File(fp=card_buffer, filename=f"ff_info_{uid}.png")
 
-        # Embed ke saath image send karein
         embed = discord.Embed(
             title=f"Free Fire Player Info ({region.upper()})",
             description=f"**UID:** `{uid}`",
