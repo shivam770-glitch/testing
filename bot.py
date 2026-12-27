@@ -1,14 +1,16 @@
 import os
 import io
+import json
 import aiohttp
 from aiohttp import web
 import discord
 from discord import app_commands
 from PIL import Image, ImageDraw, ImageFont
 
-# Direct Environment Variables se token aur API URL load karein
+# Environment Variables
 DISCORD_TOKEN = os.getenv("DISCORD_TOKEN")
 API_BASE_URL = os.getenv("API_BASE_URL", "https://apis.croxycorpdev.workers.dev").rstrip("/")
+API_ENDPOINT = os.getenv("API_ENDPOINT", "/info").lstrip("/")
 
 if not DISCORD_TOKEN:
     raise ValueError("Error: DISCORD_TOKEN environment variable me set nahi hai!")
@@ -37,9 +39,7 @@ class FFBot(discord.Client):
         self.tree = app_commands.CommandTree(self)
 
     async def setup_hook(self):
-        # Render port binding ke liye web server start karein
         await start_web_server()
-        # Slash commands ko Discord ke saath sync karein
         await self.tree.sync()
 
 
@@ -132,7 +132,7 @@ async def ff_info(interaction: discord.Interaction, region: str, uid: str):
 
     await interaction.response.defer()
 
-    api_url = f"{API_BASE_URL}/"
+    api_url = f"{API_BASE_URL}/{API_ENDPOINT}" if API_ENDPOINT else f"{API_BASE_URL}/"
     params = {"uid": uid, "region": region.lower()}
 
     try:
@@ -141,7 +141,15 @@ async def ff_info(interaction: discord.Interaction, region: str, uid: str):
                 if resp.status != 200:
                     await interaction.followup.send(f"API error aaya (Status Code: {resp.status}).")
                     return
-                data = await resp.json()
+
+                raw_text = await resp.text()
+                try:
+                    data = json.loads(raw_text)
+                except json.JSONDecodeError:
+                    await interaction.followup.send(
+                        f"API ne JSON ki jagah HTML/text bheja hai. Apna `API_ENDPOINT` check karein.\nURL tried: `{resp.url}`"
+                    )
+                    return
 
         card_buffer = create_info_card(data, uid, region)
         file = discord.File(fp=card_buffer, filename=f"ff_info_{uid}.png")
